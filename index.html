@@ -185,6 +185,53 @@
       color: var(--muted);
       line-height: 1.5;
     }
+    /* 手機與平板響應式排版（解決 LINE 內建瀏覽器／手機直立畫面被側欄擠壓問題） */
+    @media (max-width: 900px) {
+      body {
+        height: auto;
+        min-height: 100vh;
+        overflow-y: auto;
+      }
+      header {
+        height: auto;
+        padding: 10px 12px;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+      }
+      header h1 {
+        font-size: 15px;
+        white-space: normal;
+      }
+      .toolbar {
+        width: 100%;
+        gap: 6px;
+      }
+      .toolbar button {
+        font-size: 12px;
+        padding: 6px 9px;
+      }
+      .main {
+        flex-direction: column;
+        overflow: visible;
+      }
+      .canvas-wrap {
+        width: 100%;
+        padding: 8px;
+        overflow: visible;
+      }
+      canvas {
+        width: 100%;
+        height: auto;
+        max-height: none;
+      }
+      aside {
+        width: 100%;
+        border-left: none;
+        border-top: 1px solid var(--border);
+        overflow-y: visible;
+      }
+    }
   </style>
 </head>
 <body>
@@ -933,8 +980,11 @@ function draw(forExport = false) {
     } else {
       ctx.save();
       ctx.translate(cx + 3, cy + 5); ctx.rotate((t.rot * Math.PI) / 180);
-      ctx.beginPath(); ctx.ellipse(0, 0, pw * 0.49, ph * 0.49, 0, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(0, 0, 0, 0.34)"; ctx.filter = "blur(5px)"; ctx.fill();
+      const sGrad = ctx.createRadialGradient(0, 0, pw * 0.15, 0, 0, pw * 0.54);
+      sGrad.addColorStop(0, "rgba(0, 0, 0, 0.36)");
+      sGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = sGrad;
+      ctx.beginPath(); ctx.ellipse(0, 0, pw * 0.54, ph * 0.54, 0, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
 
       ctx.save();
