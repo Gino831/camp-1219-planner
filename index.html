@@ -352,7 +352,7 @@ const cam3d = {
   yawDeg: 180,       // 180° = 從右往左看, -90° = 從下往上看
   pitchDeg: 2,       // 微仰平視
   camH: 2.4,         // 鏡頭離地高度 (m)
-  dist: 36,          // 距營區中心距離 (m)
+  dist: 30,          // 距營區中心距離 (m，位於右區邊緣內側避免背後樹木擋鏡頭)
   leftElev: 2.0,     // 左區比右區高出幾公尺 (m)
   treeAlpha: 0.78,   // 3D 樹木透視透明度 (0.2 ~ 1.0)
   fovScale: 1150,    // 透視焦距
@@ -547,9 +547,10 @@ function drawTree3D(proj, tree) {
   ctx.ellipse(pBase.px, pBase.py, shR, Math.max(3, shR * 0.24), 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // 透視照片級樹木貼圖（可調半透明透視，並隨距離微調遠景柔和度）
+  // 透視照片級樹木貼圖（可調半透明透視；若離鏡頭過近 < 14m 自動大幅透視淡出，避免貼臉擋住視線）
+  const nearFade = pBase.depth < 14 ? Math.max(0.18, (pBase.depth - 3) / 11) : 1.0;
   const distFade = Math.max(0.75, 1.0 - Math.max(0, pBase.depth - 35) / 140);
-  ctx.globalAlpha = Math.max(0.15, Math.min(1.0, cam3d.treeAlpha * distFade));
+  ctx.globalAlpha = Math.max(0.15, Math.min(1.0, cam3d.treeAlpha * distFade * nearFade));
   ctx.translate(pBase.px, pBase.py);
   ctx.scale(flip, 1);
   ctx.drawImage(sp, -drawW / 2, -drawH, drawW, drawH);
