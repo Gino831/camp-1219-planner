@@ -277,6 +277,8 @@
         <label class="toggle"><input type="checkbox" id="chk3DTrees" checked /> 顯示擬真 3D 樹木（測試視線遮擋）</label>
         <div class="row"><span>樹木透視透明度（調低可看穿樹後帳篷）</span><strong id="valTreeAlpha">78%</strong></div>
         <input type="range" id="slTreeAlpha" min="0.2" max="1.0" step="0.05" value="0.78" />
+        <div class="row"><span>樹木高度比例（依路燈基準微調）</span><strong id="valTreeScale">1.0×</strong></div>
+        <input type="range" id="slTreeScale" min="0.5" max="2.0" step="0.05" value="1.0" />
       </div>
 
       <div class="card" id="tentCtrlCard">
@@ -355,6 +357,7 @@ const cam3d = {
   dist: 30,          // 距營區中心距離 (m，位於右區邊緣內側避免背後樹木擋鏡頭)
   leftElev: 2.0,     // 左區比右區高出幾公尺 (m)
   treeAlpha: 0.78,   // 3D 樹木透視透明度 (0.2 ~ 1.0)
+  treeScale: 1.0,    // 3D 樹木整體高度比例 (0.5 ~ 2.0)
   fovScale: 1150,    // 透視焦距
   orbitDragging: false,
   lastX: 0,
@@ -524,12 +527,12 @@ function drawLamp3D(proj, lamp) {
   ctx.restore();
 }
 
-// 依據 S__9953401.jpg 空拍原圖與路燈基準點精準標定之營區樹木（ax, ay, 樹高m, 樹冠寬m, 類型）
+// 依據 S__9953401.jpg 空拍原圖與實拍路燈高度 (3.2m) 比例精準校準之營區樹木
 const TREES_3D = [
-  // ★ 上下層中間石牆沿線（以路燈為基準：僅北端燈1旁1棵櫻花＋燈2旁1棵較矮稀疏樹，中南段燈3~燈4間淨空！）
-  { ax: 675, ay: 355, h: 4.8, r: 2.0, type: "sakura" },  // 路燈 1 旁櫻花樹
-  { ax: 658, ay: 480, h: 3.8, r: 1.6, type: "autumn" },  // 路燈 2 旁較矮稀疏樹
-  { ax: 795, ay: 755, h: 5.5, r: 2.4, type: "autumn" },  // 下層南端入口外側樹
+  // ★ 上下層中間石牆沿線（以 3.2m 路燈為基準：實拍紅橘落羽松約為路燈 2.3~2.5 倍高 ≈ 8.0m）
+  { ax: 675, ay: 355, h: 6.5, r: 2.5, type: "sakura" },  // 路燈 1 旁櫻花樹（高於路燈）
+  { ax: 658, ay: 480, h: 8.2, r: 3.0, type: "autumn" },  // 路燈 2 旁高大紅橘落羽松（約路燈 2.5 倍高）
+  { ax: 795, ay: 755, h: 7.8, r: 3.0, type: "green" },   // 下層南端入口旁高大黃綠落羽松
   // 上方（北側）櫻花排樹
   { ax: 120, ay: 250, h: 5.8, r: 2.6, type: "sakura" },
   { ax: 260, ay: 205, h: 6.2, r: 2.9, type: "sakura" },
@@ -567,7 +570,7 @@ function drawTree3D(proj, tree) {
   const { mx, my } = aerialToMeter(tree.ax, tree.ay);
   const zBase = getElevationAt(tree.ax, tree.ay);
   const pBase = proj(mx, my, zBase);
-  const pTop = proj(mx, my, zBase + tree.h);
+  const pTop = proj(mx, my, zBase + tree.h * cam3d.treeScale);
   if (!pBase || !pTop) return;
 
   const sp = treeSprites[tree.type] || treeSprites.green;
@@ -1296,6 +1299,11 @@ document.getElementById("slElev").oninput = (e) => { cam3d.leftElev = Number(e.t
 document.getElementById("slTreeAlpha").oninput = (e) => {
   cam3d.treeAlpha = Number(e.target.value);
   document.getElementById("valTreeAlpha").textContent = `${Math.round(cam3d.treeAlpha * 100)}%`;
+  draw();
+};
+document.getElementById("slTreeScale").oninput = (e) => {
+  cam3d.treeScale = Number(e.target.value);
+  document.getElementById("valTreeScale").textContent = `${cam3d.treeScale.toFixed(2)}×`;
   draw();
 };
 document.getElementById("chkMtnBg").onchange = () => draw();
