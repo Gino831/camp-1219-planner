@@ -483,16 +483,53 @@ function drawRoundedRect(c, x, y, w, h, r) {
 }
 
 /* ==================== 3D 平視透視引擎（修正左手座標系＋實景樹木遮擋） ==================== */
-// 依據 S__9953401.jpg 空拍原圖與上下層石牆實拍照片精準標定之營區樹木（ax, ay, 樹高m, 樹冠寬m, 類型）
+// 依據 S__9953401.jpg 空拍原圖精準標定之上下層石牆「路燈桿」基準點（4 根白色球燈柱）
+const LAMPS_3D = [
+  { ax: 652, ay: 345, h: 3.2 }, // 路燈 1（北端）
+  { ax: 643, ay: 465, h: 3.2 }, // 路燈 2（中北）
+  { ax: 632, ay: 585, h: 3.2 }, // 路燈 3（中南）
+  { ax: 620, ay: 695, h: 3.2 }, // 路燈 4（南端）
+];
+
+function drawLamp3D(proj, lamp) {
+  const { mx, my } = aerialToMeter(lamp.ax, lamp.ay);
+  const zBase = cam3d.leftElev; // 路燈立於上層石牆頂緣
+  const pBase = proj(mx, my, zBase);
+  const pTop = proj(mx, my, zBase + lamp.h);
+  if (!pBase || !pTop) return;
+  const poleW = Math.max(1.5, 0.08 * pBase.scale);
+  const bulbR = Math.max(3, 0.20 * pBase.scale);
+
+  ctx.save();
+  // 燈桿
+  ctx.strokeStyle = "#cfd6dc";
+  ctx.lineWidth = poleW;
+  ctx.beginPath();
+  ctx.moveTo(pBase.px, pBase.py);
+  ctx.lineTo(pTop.px, pTop.py);
+  ctx.stroke();
+  // 頂端圓球路燈（帶淡暖光暈）
+  const glow = ctx.createRadialGradient(pTop.px, pTop.py, 1, pTop.px, pTop.py, bulbR * 2.4);
+  glow.addColorStop(0, "rgba(255, 245, 200, 0.95)");
+  glow.addColorStop(0.5, "rgba(255, 230, 150, 0.35)");
+  glow.addColorStop(1, "rgba(255, 230, 150, 0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(pTop.px, pTop.py, bulbR * 2.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#fffef2";
+  ctx.beginPath();
+  ctx.arc(pTop.px, pTop.py, bulbR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// 依據 S__9953401.jpg 空拍原圖與路燈基準點精準標定之營區樹木（ax, ay, 樹高m, 樹冠寬m, 類型）
 const TREES_3D = [
-  // ★ 上下層中間擋土石牆沿線一整排樹木（會真實遮擋由右往左看上層帳篷的視線！）
-  { ax: 668, ay: 345, h: 6.0, r: 2.5, type: "sakura" },  // 石牆北端櫻花樹
-  { ax: 662, ay: 425, h: 5.2, r: 2.1, type: "sakura" },  // 石牆中北段冬櫻花
-  { ax: 654, ay: 505, h: 8.6, r: 3.1, type: "autumn" },  // 石牆中段高大紅橘落羽松（實拍主遮擋樹！）
-  { ax: 650, ay: 535, h: 7.8, r: 2.8, type: "green" },   // 緊鄰紅橘落羽松的黃綠落羽松
-  { ax: 642, ay: 625, h: 6.2, r: 2.5, type: "green" },   // 石牆中南段常綠樹
-  { ax: 632, ay: 695, h: 7.8, r: 3.0, type: "green" },   // 石牆南端高大黃綠落羽松
-  { ax: 795, ay: 755, h: 6.2, r: 2.8, type: "autumn" },  // 下層入口旁大樹
+  // ★ 上下層中間石牆沿線（以路燈為基準：僅北端燈1旁1棵櫻花＋燈2旁1棵較矮稀疏樹，中南段燈3~燈4間淨空！）
+  { ax: 675, ay: 355, h: 4.8, r: 2.0, type: "sakura" },  // 路燈 1 旁櫻花樹
+  { ax: 658, ay: 480, h: 3.8, r: 1.6, type: "autumn" },  // 路燈 2 旁較矮稀疏樹
+  { ax: 795, ay: 755, h: 5.5, r: 2.4, type: "autumn" },  // 下層南端入口外側樹
   // 上方（北側）櫻花排樹
   { ax: 120, ay: 250, h: 5.8, r: 2.6, type: "sakura" },
   { ax: 260, ay: 205, h: 6.2, r: 2.9, type: "sakura" },
@@ -815,11 +852,22 @@ function draw3DView(forExport) {
       renderList.push({ kind: "tree", depth: pBase.depth, tr });
     }
   }
+  // 加入上下層石牆 4 根路燈基準點
+  for (const lp of LAMPS_3D) {
+    const { mx, my } = aerialToMeter(lp.ax, lp.ay);
+    const pBase = proj(mx, my, cam3d.leftElev);
+    if (!pBase) continue;
+    renderList.push({ kind: "lamp", depth: pBase.depth, lp });
+  }
   renderList.sort((a, b) => b.depth - a.depth);
 
   for (const item of renderList) {
     if (item.kind === "tree") {
       drawTree3D(proj, item.tr);
+      continue;
+    }
+    if (item.kind === "lamp") {
+      drawLamp3D(proj, item.lp);
       continue;
     }
     const { t, pBase, pTop } = item;
