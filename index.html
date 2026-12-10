@@ -291,6 +291,7 @@
         <button id="btnModeFirepit">📷 3D 寫實照 (banana3)</button>
       </div>
       <button id="btnReset">重設預設</button>
+      <button id="btnShareLink" style="background:#1e3a5f;border-color:#4c9aff;color:#e6f2ff">📋 複製分享連結</button>
       <button id="btnSaveJson">匯出 JSON</button>
       <button id="btnLoadJson">匯入 JSON</button>
       <input type="file" id="fileInput" accept=".json" style="display:none" />
@@ -338,6 +339,48 @@
         <input type="range" id="slTreeAlpha" min="0.2" max="1.0" step="0.05" value="0.78" />
         <div class="row"><span>樹木高度比例（依路燈基準微調）</span><strong id="valTreeScale">1.0×</strong></div>
         <input type="range" id="slTreeScale" min="0.5" max="2.0" step="0.05" value="1.0" />
+      </div>
+
+      <div class="card" id="fireCtrlCard">
+        <h2>🔥 焚火區排陣與轉向（可手動微調）</h2>
+        <div class="row" style="gap:4px">
+          <button id="btnShapeSquare" style="flex:1">🟦 正方集中(坐四面)</button>
+          <button id="btnShapeCompact" style="flex:1">🟧 微長方集中</button>
+          <button id="btnShapeLong" style="flex:1">🟩 長方雙翼+走道</button>
+        </div>
+        <div class="row">
+          <span>整組轉向：<strong id="valFireRot">-8°</strong></span>
+          <div style="display:flex;gap:4px">
+            <button id="btnFireRotL">↺ -15°</button>
+            <button id="btnFireRotR">↻ +15°</button>
+            <button id="btnFireRot90">↻ 90°</button>
+          </div>
+        </div>
+        <div class="row">
+          <span>山賊山(大) 數量：<strong id="valSzmCnt">11</strong></span>
+          <div style="display:flex;gap:4px">
+            <button id="btnSzmMinus">－</button>
+            <button id="btnSzmPlus">＋</button>
+          </div>
+        </div>
+        <div class="row">
+          <span>3zo 大圓 數量：<strong id="val3zoCnt">6</strong></span>
+          <div style="display:flex;gap:4px">
+            <button id="btn3zoMinus">－</button>
+            <button id="btn3zoPlus">＋</button>
+          </div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="chkSingleFireDrag" /> 🔓 個別拖曳單座焚火台（微調每爐位置）</label>
+        <div id="singleFirePanel" style="display:none;margin-top:6px;padding-top:6px;border-top:1px solid var(--border)">
+          <div class="row">
+            <span id="selFireLabel" style="color:#ffd666;font-weight:700"></span>
+            <div style="display:flex;gap:4px" id="selFireLvlBtns">
+              <button id="btnLvlLow">低</button>
+              <button id="btnLvlMid">中</button>
+              <button id="btnLvlHigh">高</button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="card" id="tentCtrlCard">
@@ -406,42 +449,98 @@ canvas.width = BG_W;
 canvas.height = BG_H;
 
 let tents = JSON.parse(JSON.stringify(INITIAL_TENTS));
-// 下層（右區）中央長型焚火區（7.4m × 2.7m，含中央 1.4m 走道，6 座 3zo 大圓 + 11 座山賊山大）
-const INITIAL_FIREZONE = { id: "firezone", name: "🔥 長型焚火區", sizeLabel: "7.4×2.7m (17爐)", w: 7.4, h: 2.7, x: 965, y: 472, rot: -8 };
+// 下層（右區）中央焚火區（預設山賊山大×11 + 3zo大圓×6，支援正方形集中/微長方集中/長方雙翼走道＋單爐自由拖曳）
+const INITIAL_FIREZONE = { id: "firezone", name: "🔥 焚火區", sizeLabel: "3.8×3.8m (17爐)", shape: "square", szmCount: 11, rodanCount: 6, w: 3.8, h: 3.8, x: 965, y: 472, rot: -8 };
 let fireZone = JSON.parse(JSON.stringify(INITIAL_FIREZONE));
-const FIREPIT_ITEMS = [
-  // 西翼 (x: -3.45 ~ -0.95)：3zo 大圓×3（外緣錨點）+ 山賊山×5（2 組低/中/高三段緊密立體交疊火塔！）
-  { dx: -3.20, dy: -0.76, kind: "3zo", lvl: "3zo", d: 0.55, h: 0.32 },
-  { dx: -1.18, dy: -0.78, kind: "3zo", lvl: "3zo", d: 0.55, h: 0.32 },
-  { dx: -2.92, dy:  0.80, kind: "3zo", lvl: "3zo", d: 0.55, h: 0.32 },
-  // 西翼火塔 A（3 座緊密交疊：低 24 / 中 38 / 高 54cm）
-  { dx: -2.28, dy: -0.14, kind: "szm", lvl: "低", d: 0.45, h: 0.24 },
-  { dx: -2.06, dy: -0.26, kind: "szm", lvl: "中", d: 0.45, h: 0.38 },
-  { dx: -2.18, dy: -0.02, kind: "szm", lvl: "高", d: 0.45, h: 0.54 },
-  // 西翼火塔 B（2 座高低交疊：中 38 / 高 54cm）
-  { dx: -1.52, dy:  0.48, kind: "szm", lvl: "中", d: 0.45, h: 0.38 },
-  { dx: -1.34, dy:  0.34, kind: "szm", lvl: "高", d: 0.45, h: 0.54 },
-  // 東翼 (x: +0.95 ~ +3.45)：3zo 大圓×3（外緣錨點）+ 山賊山×6（2 組完整低/中/高三段立體交疊火塔！）
-  { dx:  1.18, dy: -0.78, kind: "3zo", lvl: "3zo", d: 0.55, h: 0.32 },
-  { dx:  3.22, dy: -0.74, kind: "3zo", lvl: "3zo", d: 0.55, h: 0.32 },
-  { dx:  2.88, dy:  0.82, kind: "3zo", lvl: "3zo", d: 0.55, h: 0.32 },
-  // 東翼火塔 C（3 座緊密交疊：低 24 / 中 38 / 高 54cm）
-  { dx:  1.68, dy:  0.22, kind: "szm", lvl: "低", d: 0.45, h: 0.24 },
-  { dx:  1.90, dy:  0.10, kind: "szm", lvl: "中", d: 0.45, h: 0.38 },
-  { dx:  1.76, dy:  0.34, kind: "szm", lvl: "高", d: 0.45, h: 0.54 },
-  // 東翼火塔 D（3 座緊密交疊：低 24 / 中 38 / 高 54cm）
-  { dx:  2.62, dy: -0.16, kind: "szm", lvl: "低", d: 0.45, h: 0.24 },
-  { dx:  2.82, dy: -0.26, kind: "szm", lvl: "中", d: 0.45, h: 0.38 },
-  { dx:  2.70, dy: -0.02, kind: "szm", lvl: "高", d: 0.45, h: 0.54 },
-];
-const FIREWOOD_PILES = [
-  { dx: -3.78, dy: -0.25, w: 1.05, h: 0.42 },
-  { dx: -3.65, dy:  0.65, w: 0.95, h: 0.38 },
-  { dx: -2.05, dy:  1.12, w: 1.00, h: 0.36 },
-  { dx:  3.78, dy: -0.20, w: 1.05, h: 0.42 },
-  { dx:  3.62, dy:  0.70, w: 0.95, h: 0.38 },
-  { dx:  2.05, dy:  1.12, w: 1.00, h: 0.36 },
-];
+let fireItems = [];
+let selectedFireIdx = -1;
+let draggingFireIdx = -1;
+
+function generateFireLayout(shape, szmCount, rodanCount) {
+  const items = [];
+  const lvls = [
+    { lvl: "低", h: 0.26 },
+    { lvl: "中", h: 0.38 },
+    { lvl: "高", h: 0.54 },
+  ];
+  if (shape === "square") {
+    fireZone.w = 3.8; fireZone.h = 3.8;
+    fireZone.name = "🔥 正方集中焚火區（坐四面）";
+    fireZone.sizeLabel = `3.8×3.8m (${szmCount + rodanCount}爐)`;
+    // 3zo 大圓沿正方形外框四角＋四邊均衡鎮守
+    const rSlots = [
+      [-1.35, -1.30], [1.35, -1.30], [-1.35, 1.30], [1.35, 1.30],
+      [0.00, -1.42], [0.00, 1.42], [-1.42, 0.00], [1.42, 0.00],
+    ];
+    for (let i = 0; i < rodanCount; i++) {
+      const [dx, dy] = rSlots[i % rSlots.length];
+      items.push({ dx, dy, kind: "3zo", lvl: "3zo", d: 0.55, h: 0.32 });
+    }
+    // 山賊山集中於正方形核心，形成高密度高低交疊主火塔！
+    const sSlots = [
+      [0.00, 0.00], [-0.46, -0.32], [0.46, -0.32], [-0.46, 0.36], [0.46, 0.36],
+      [0.00, -0.68], [0.00, 0.68], [-0.88, 0.02], [0.88, 0.02],
+      [-0.78, -0.68], [0.78, -0.68], [-0.78, 0.72], [0.78, 0.72],
+      [-0.24, -0.18], [0.24, 0.18],
+    ];
+    for (let i = 0; i < szmCount; i++) {
+      const [dx, dy] = sSlots[i % sSlots.length];
+      const lv = lvls[i % 3];
+      items.push({ dx, dy, kind: "szm", lvl: lv.lvl, d: 0.45, h: lv.h });
+    }
+  } else if (shape === "compact") {
+    fireZone.w = 4.8; fireZone.h = 3.0;
+    fireZone.name = "🔥 微長方集中焚火區";
+    fireZone.sizeLabel = `4.8×3.0m (${szmCount + rodanCount}爐)`;
+    const rSlots = [
+      [-1.85, -0.95], [0.00, -1.05], [1.85, -0.95],
+      [-1.85,  0.95], [0.00,  1.05], [1.85,  0.95],
+      [-2.05,  0.00], [2.05,  0.00],
+    ];
+    for (let i = 0; i < rodanCount; i++) {
+      const [dx, dy] = rSlots[i % rSlots.length];
+      items.push({ dx, dy, kind: "3zo", lvl: "3zo", d: 0.55, h: 0.32 });
+    }
+    const sSlots = [
+      [-1.12, -0.22], [-0.88, 0.18], [-1.32, 0.32],
+      [ 0.00, -0.24], [-0.24, 0.18], [ 0.24, 0.20],
+      [ 1.12, -0.22], [ 0.88, 0.18], [ 1.32, 0.32],
+      [-0.55, -0.58], [ 0.55, -0.58], [-0.55, 0.58], [0.55, 0.58],
+    ];
+    for (let i = 0; i < szmCount; i++) {
+      const [dx, dy] = sSlots[i % sSlots.length];
+      const lv = lvls[i % 3];
+      items.push({ dx, dy, kind: "szm", lvl: lv.lvl, d: 0.45, h: lv.h });
+    }
+  } else {
+    // long: 長方形雙翼 + 中央 1.4m 貫穿走道
+    fireZone.w = 7.4; fireZone.h = 2.7;
+    fireZone.name = "🔥 長方雙翼焚火區（含1.4m走道）";
+    fireZone.sizeLabel = `7.4×2.7m (${szmCount + rodanCount}爐)`;
+    const rSlots = [
+      [-3.20, -0.76], [-1.18, -0.78], [-2.92, 0.80],
+      [ 1.18, -0.78], [ 3.22, -0.74], [ 2.88, 0.82],
+      [-2.20,  0.88], [ 2.20,  0.88],
+    ];
+    for (let i = 0; i < rodanCount; i++) {
+      const [dx, dy] = rSlots[i % rSlots.length];
+      items.push({ dx, dy, kind: "3zo", lvl: "3zo", d: 0.55, h: 0.32 });
+    }
+    const sSlots = [
+      [-2.28, -0.14], [-2.06, -0.26], [-2.18, -0.02], [-1.52, 0.48], [-1.34, 0.34],
+      [ 1.68,  0.22], [ 1.90,  0.10], [ 1.76,  0.34], [ 2.62,-0.16], [ 2.82,-0.26], [2.70,-0.02],
+      [-2.95,  0.02], [ 3.15,  0.25], [-1.45, -0.22], [ 1.45,-0.22],
+    ];
+    for (let i = 0; i < szmCount; i++) {
+      const [dx, dy] = sSlots[i % sSlots.length];
+      const lv = lvls[i % 3];
+      items.push({ dx, dy, kind: "szm", lvl: lv.lvl, d: 0.45, h: lv.h });
+    }
+  }
+  fireItems = items;
+  selectedFireIdx = -1;
+}
+generateFireLayout(fireZone.shape, fireZone.szmCount, fireZone.rodanCount);
 const FIRE_COLORS = {
   "3zo": "#ffc42e",
   "高": "#eb4e3e",
@@ -986,13 +1085,19 @@ function draw3DView(forExport) {
       fCenter.my + lx * sinR + ly * cosR,
       lz,
     ];
-    // 繪製西翼與東翼草地上的 3D 透視防火布（炭黑＋米白雙層質感，保留中央 1.4m 乾淨草地走道）
-    const mats = [
-      { x0: -3.55, x1: -0.82, y0: -1.12, y1: 1.12, fill: "rgba(38, 42, 46, 0.72)", stroke: "rgba(180, 185, 190, 0.35)" },
-      { x0: -2.65, x1: -1.10, y0: -0.58, y1: 0.72, fill: "rgba(218, 214, 204, 0.62)", stroke: "rgba(120, 115, 108, 0.45)" },
-      { x0:  0.82, x1:  3.55, y0: -1.12, y1: 1.12, fill: "rgba(38, 42, 46, 0.72)", stroke: "rgba(180, 185, 190, 0.35)" },
-      { x0:  1.25, x1:  3.05, y0: -0.55, y1: 0.72, fill: "rgba(218, 214, 204, 0.62)", stroke: "rgba(120, 115, 108, 0.45)" },
-    ];
+    // 繪製草地上的 3D 透視防火布（依目前陣型自動適配：正方形集中 / 微長方 / 長方雙翼＋走道）
+    const hw = fireZone.w / 2, hh = fireZone.h / 2;
+    const mats = fireZone.shape === "long"
+      ? [
+          { x0: -hw + 0.1, x1: -0.78, y0: -hh + 0.12, y1: hh - 0.12, fill: "rgba(38, 42, 46, 0.72)", stroke: "rgba(180, 185, 190, 0.35)" },
+          { x0: -2.65, x1: -1.10, y0: -0.58, y1: 0.72, fill: "rgba(218, 214, 204, 0.55)", stroke: "rgba(120, 115, 108, 0.42)" },
+          { x0:  0.78, x1:  hw - 0.1, y0: -hh + 0.12, y1: hh - 0.12, fill: "rgba(38, 42, 46, 0.72)", stroke: "rgba(180, 185, 190, 0.35)" },
+          { x0:  1.25, x1:  3.05, y0: -0.55, y1: 0.72, fill: "rgba(218, 214, 204, 0.55)", stroke: "rgba(120, 115, 108, 0.42)" },
+        ]
+      : [
+          { x0: -hw + 0.15, x1: hw - 0.15, y0: -hh + 0.15, y1: hh - 0.15, fill: "rgba(38, 42, 46, 0.72)", stroke: "rgba(180, 185, 190, 0.35)" },
+          { x0: -hw * 0.58, x1: hw * 0.58, y0: -hh * 0.55, y1: hh * 0.55, fill: "rgba(218, 214, 204, 0.52)", stroke: "rgba(120, 115, 108, 0.40)" },
+        ];
     for (const m of mats) {
       drawPoly3D(
         [toFWorld(m.x0, m.y0), toFWorld(m.x1, m.y0), toFWorld(m.x1, m.y1), toFWorld(m.x0, m.y1)],
@@ -1002,11 +1107,12 @@ function draw3DView(forExport) {
       );
     }
     // 地面暖色營火環境反射光暈
-    for (const wxOff of [-2.2, 2.2]) {
+    const glowCenters = fireZone.shape === "long" ? [-2.2, 2.2] : [0];
+    for (const wxOff of glowCenters) {
       const [gx, gy] = toFWorld(wxOff, 0);
       const pg = proj(gx, gy, 0.02);
       if (pg) {
-        const gr = Math.max(22, 2.4 * pg.scale);
+        const gr = Math.max(24, 2.5 * pg.scale);
         ctx.save();
         const gg = ctx.createRadialGradient(pg.px, pg.py, 2, pg.px, pg.py, gr);
         gg.addColorStop(0, "rgba(255, 145, 40, 0.24)");
@@ -1016,13 +1122,12 @@ function draw3DView(forExport) {
         ctx.restore();
       }
     }
-    // 加入 nano banana3 寫實去背焚火元件（直接與空拍/平面的 fireZone 位置與旋轉即時連動！）
-    // 1) 4 組自然輪廓劈柴堆（左右兩翼外側）
+    // 1) 外側自然輪廓劈柴堆（依陣型自動對齊外圍）
     const woodSpots = [
-      { dx: -3.72, dy: -0.10, w: 0.92, h: 0.48 },
-      { dx: -2.25, dy:  1.15, w: 0.88, h: 0.44 },
-      { dx:  3.72, dy: -0.10, w: 0.92, h: 0.48 },
-      { dx:  2.25, dy:  1.15, w: 0.88, h: 0.44 },
+      { dx: -hw - 0.35, dy: -0.15, w: 0.88, h: 0.44 },
+      { dx:  hw + 0.35, dy:  0.15, w: 0.88, h: 0.44 },
+      { dx: -hw * 0.45, dy:  hh + 0.28, w: 0.84, h: 0.40 },
+      { dx:  hw * 0.45, dy: -hh - 0.28, w: 0.84, h: 0.40 },
     ];
     for (const wp of woodSpots) {
       const [wx, wy] = toFWorld(wp.dx, wp.dy);
@@ -1030,30 +1135,22 @@ function draw3DView(forExport) {
       if (!pBase) continue;
       renderList.push({ kind: "firewood", depth: pBase.depth, wp, pBase });
     }
-    // 2) 6 座 3zo RODAN 燃火大圓（東西翼各 3 座外緣錨點）
-    const rodanSpots = [
-      { dx: -3.18, dy: -0.76 }, { dx: -1.18, dy: -0.76 }, { dx: -2.92, dy:  0.80 },
-      { dx:  1.18, dy: -0.76 }, { dx:  3.18, dy: -0.76 }, { dx:  2.92, dy:  0.80 },
-    ];
-    for (const rs of rodanSpots) {
-      const [wx, wy] = toFWorld(rs.dx, rs.dy);
+    // 2) 100% 動態依每一座 fireItems 實際座標與高度即時 3D 算圖（使用 nano banana3 去背寫實元件！）
+    for (let idx = 0; idx < fireItems.length; idx++) {
+      const fp = fireItems[idx];
+      const [wx, wy] = toFWorld(fp.dx, fp.dy);
       const pBase = proj(wx, wy, 0);
-      if (!pBase) continue;
-      renderList.push({ kind: "fire_asset", asset: "3zo", depth: pBase.depth, pBase, realW: 0.64, realH: 0.54 });
-    }
-    // 3) 山賊山（大）11 座：兩翼中央以 nano banana3 三段立體交疊燃火塔＋單座高腳燃火山賊山組成！
-    const szmClusters = [
-      { dx: -2.18, dy: -0.06, asset: "tower", realW: 1.28, realH: 0.92 },
-      { dx: -1.42, dy:  0.46, asset: "szm",   realW: 0.56, realH: 0.64 },
-      { dx:  1.78, dy:  0.22, asset: "tower", realW: 1.28, realH: 0.92 },
-      { dx:  2.72, dy: -0.14, asset: "szm",   realW: 0.56, realH: 0.64 },
-      { dx:  2.42, dy:  0.44, asset: "szm",   realW: 0.52, realH: 0.54 },
-    ];
-    for (const sc of szmClusters) {
-      const [wx, wy] = toFWorld(sc.dx, sc.dy);
-      const pBase = proj(wx, wy, 0);
-      if (!pBase) continue;
-      renderList.push({ kind: "fire_asset", asset: sc.asset, depth: pBase.depth, pBase, realW: sc.realW, realH: sc.realH });
+      const pTop = proj(wx, wy, fp.h);
+      if (!pBase || !pTop) continue;
+      renderList.push({
+        kind: "fire_asset",
+        asset: fp.kind === "3zo" ? "3zo" : "szm",
+        fp,
+        depth: pBase.depth - fp.h * 0.08,
+        pBase,
+        pTop,
+        realW: fp.kind === "3zo" ? 0.62 : 0.50,
+      });
     }
   }
   renderList.sort((a, b) => b.depth - a.depth);
@@ -1082,20 +1179,22 @@ function draw3DView(forExport) {
       continue;
     }
     if (item.kind === "fire_asset") {
-      const { asset, pBase, realW } = item;
+      const { asset, fp, pBase, pTop, realW } = item;
       const sp = fireSprites[asset];
       if (sp) {
-        const dw = Math.max(10, realW * pBase.scale);
-        const dh = dw * (sp.naturalHeight / sp.naturalWidth);
+        const dw = Math.max(9, realW * pBase.scale);
+        // 依山賊山實際高/中/低腳高度 (fp.h) 真實拉伸呈現三段立體交疊層次！
+        const baseAspect = sp.naturalHeight / sp.naturalWidth;
+        const hRatio = fp.kind === "szm" ? (fp.h / 0.44) : 1.0;
+        const dh = Math.max(8, dw * baseAspect * hRatio);
         ctx.save();
-        // 柔和地面接觸陰影＋微暖火光環境反照
-        ctx.fillStyle = "rgba(10, 14, 8, 0.38)";
+        ctx.fillStyle = "rgba(10, 14, 8, 0.36)";
         ctx.beginPath(); ctx.ellipse(pBase.px, pBase.py, dw * 0.44, Math.max(2, dw * 0.14), 0, 0, Math.PI * 2); ctx.fill();
-        const glow = ctx.createRadialGradient(pBase.px, pBase.py - dh * 0.55, 1, pBase.px, pBase.py - dh * 0.55, dw * 0.72);
-        glow.addColorStop(0, "rgba(255, 160, 50, 0.24)");
+        const glow = ctx.createRadialGradient(pBase.px, pBase.py - dh * 0.62, 1, pBase.px, pBase.py - dh * 0.62, dw * 0.68);
+        glow.addColorStop(0, "rgba(255, 160, 50, 0.22)");
         glow.addColorStop(1, "rgba(255, 100, 20, 0)");
         ctx.fillStyle = glow;
-        ctx.beginPath(); ctx.arc(pBase.px, pBase.py - dh * 0.55, dw * 0.72, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(pBase.px, pBase.py - dh * 0.62, dw * 0.68, 0, Math.PI * 2); ctx.fill();
         ctx.drawImage(sp, pBase.px - dw / 2, pBase.py - dh * 0.96, dw, dh);
         ctx.restore();
       }
@@ -1229,38 +1328,43 @@ function drawFireZone2D(forExport) {
 
   const fw = fireZone.w * ppm;
   const fh = fireZone.h * ppm * yScale;
-  const wingW = 3.0 * ppm;
-  const aisleW = 1.4 * ppm;
-
-  // 西翼與東翼火陣底框
   ctx.fillStyle = viewMode === "plan" ? "rgba(255, 236, 215, 0.78)" : "rgba(45, 22, 10, 0.42)";
   ctx.strokeStyle = isSel ? "#f5b301" : "rgba(235, 130, 55, 0.85)";
   ctx.lineWidth = isSel ? 2.5 : 1.5;
-  drawRoundedRect(ctx, -fw / 2, -fh / 2, wingW, fh, 6); ctx.fill(); ctx.stroke();
-  drawRoundedRect(ctx, aisleW / 2, -fh / 2, wingW, fh, 6); ctx.fill(); ctx.stroke();
 
-  // 中央 1.4m 走道標示
-  ctx.fillStyle = viewMode === "plan" ? "rgba(220, 235, 250, 0.72)" : "rgba(255, 255, 255, 0.16)";
-  ctx.fillRect(-aisleW / 2, -fh / 2, aisleW, fh);
-  ctx.strokeStyle = viewMode === "plan" ? "#4c78a8" : "rgba(255,255,255,0.55)";
-  ctx.setLineDash([4, 3]); ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(-aisleW / 2, -fh / 2); ctx.lineTo(-aisleW / 2, fh / 2);
-  ctx.moveTo(aisleW / 2, -fh / 2); ctx.lineTo(aisleW / 2, fh / 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
+  if (fireZone.shape === "long") {
+    const wingW = 3.0 * ppm;
+    const aisleW = 1.4 * ppm;
+    drawRoundedRect(ctx, -fw / 2, -fh / 2, wingW, fh, 6); ctx.fill(); ctx.stroke();
+    drawRoundedRect(ctx, aisleW / 2, -fh / 2, wingW, fh, 6); ctx.fill(); ctx.stroke();
+    // 中央 1.4m 走道標示
+    ctx.fillStyle = viewMode === "plan" ? "rgba(220, 235, 250, 0.72)" : "rgba(255, 255, 255, 0.16)";
+    ctx.fillRect(-aisleW / 2, -fh / 2, aisleW, fh);
+    ctx.strokeStyle = viewMode === "plan" ? "#4c78a8" : "rgba(255,255,255,0.55)";
+    ctx.setLineDash([4, 3]); ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-aisleW / 2, -fh / 2); ctx.lineTo(-aisleW / 2, fh / 2);
+    ctx.moveTo(aisleW / 2, -fh / 2); ctx.lineTo(aisleW / 2, fh / 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else {
+    // 正方形集中 / 微長方集中底框（四面圍坐）
+    drawRoundedRect(ctx, -fw / 2, -fh / 2, fw, fh, 8); ctx.fill(); ctx.stroke();
+  }
 
-  // 繪製 17 座焚火台（真實 1:1 直徑）
-  for (const fp of FIREPIT_ITEMS) {
+  // 繪製每一座焚火台（真實 1:1 直徑，支援單爐選取亮框）
+  for (let i = 0; i < fireItems.length; i++) {
+    const fp = fireItems[i];
     const px = fp.dx * ppm;
     const py = fp.dy * ppm * yScale;
-    const r = Math.max(3.5, (fp.d / 2) * ppm);
+    const r = Math.max(4, (fp.d / 2) * ppm);
     ctx.beginPath();
     ctx.ellipse(px, py, r, r * yScale, 0, 0, Math.PI * 2);
-    ctx.fillStyle = FIRE_COLORS[fp.lvl];
+    ctx.fillStyle = FIRE_COLORS[fp.lvl] || "#eb4e3e";
     ctx.fill();
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 1.1;
+    const isOneSel = !forExport && i === selectedFireIdx;
+    ctx.strokeStyle = isOneSel ? "#fff200" : "#ffffff";
+    ctx.lineWidth = isOneSel ? 2.6 : 1.1;
     ctx.stroke();
   }
 
@@ -1268,12 +1372,13 @@ function drawFireZone2D(forExport) {
   if (document.getElementById("chkLabels").checked) {
     ctx.font = "bold 10.5px 'Microsoft JhengHei', sans-serif";
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillStyle = viewMode === "plan" ? "#1e3a5f" : "#ffffff";
-    ctx.fillText("走道", 0, -6);
-    ctx.fillText("1.4m", 0, 7);
-
+    if (fireZone.shape === "long") {
+      ctx.fillStyle = viewMode === "plan" ? "#1e3a5f" : "#ffffff";
+      ctx.fillText("走道", 0, -6);
+      ctx.fillText("1.4m", 0, 7);
+    }
     const ly = fh / 2 + 13;
-    const lbl = "🔥 長型焚火區 (3zo×6 + 山賊山×11)";
+    const lbl = `${fireZone.name} (3zo×${fireZone.rodanCount} + 山賊山×${fireZone.szmCount})`;
     const bw = ctx.measureText(lbl).width + 12;
     ctx.fillStyle = isSel ? "rgba(65, 45, 10, 0.92)" : "rgba(25, 18, 12, 0.80)";
     drawRoundedRect(ctx, -bw / 2, ly - 10, bw, 20, 4); ctx.fill();
@@ -1508,6 +1613,29 @@ function hitTest(px, py) {
   return null;
 }
 
+function canvasPosToFireLocal(px, py) {
+  const { cx, cy, ppm } = getTentCanvasRect(fireZone);
+  const yScale = viewMode === "plan" ? 1.0 : 0.90;
+  const rad = -(fireZone.rot * Math.PI) / 180;
+  const dx = px - cx, dy = py - cy;
+  const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+  const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+  return { fx: lx / ppm, fy: ly / (ppm * yScale) };
+}
+
+function hitTestSingleFire(px, py) {
+  if (!document.getElementById("chkFirepit").checked) return -1;
+  if (!document.getElementById("chkSingleFireDrag").checked) return -1;
+  const { fx, fy } = canvasPosToFireLocal(px, py);
+  let best = -1, bestDist = 0.52;
+  for (let i = fireItems.length - 1; i >= 0; i--) {
+    const fp = fireItems[i];
+    const d = Math.hypot(fx - fp.dx, fy - fp.dy);
+    if (d <= bestDist) { bestDist = d; best = i; }
+  }
+  return best;
+}
+
 canvas.addEventListener("pointerdown", (e) => {
   if (viewMode === "3d") {
     cam3d.orbitDragging = true;
@@ -1518,6 +1646,21 @@ canvas.addEventListener("pointerdown", (e) => {
     return;
   }
   const pos = getCanvasPos(e);
+  // 優先檢查「單座焚火台拖曳模式」
+  const fIdx = hitTestSingleFire(pos.x, pos.y);
+  if (fIdx >= 0) {
+    selectedFireIdx = fIdx;
+    draggingFireIdx = fIdx;
+    selectedId = fireZone.id;
+    dragging = false;
+    canvas.classList.add("dragging");
+    canvas.setPointerCapture(e.pointerId);
+    syncFireCtrlUI();
+    draw();
+    return;
+  }
+  selectedFireIdx = -1;
+  draggingFireIdx = -1;
   const hit = hitTest(pos.x, pos.y);
   if (hit) {
     selectedId = hit.id;
@@ -1530,6 +1673,7 @@ canvas.addEventListener("pointerdown", (e) => {
   } else {
     selectedId = null;
   }
+  syncFireCtrlUI();
   renderTentList();
   draw();
 });
@@ -1544,6 +1688,15 @@ canvas.addEventListener("pointermove", (e) => {
     cam3d.yawDeg = ((cam3d.yawDeg + dx * 0.35 + 180) % 360 + 360) % 360 - 180;
     cam3d.pitchDeg = Math.max(-35, Math.min(20, cam3d.pitchDeg - dy * 0.2));
     sync3DSliders();
+    draw();
+    return;
+  }
+  if (draggingFireIdx >= 0 && fireItems[draggingFireIdx]) {
+    const pos = getCanvasPos(e);
+    const { fx, fy } = canvasPosToFireLocal(pos.x, pos.y);
+    const limX = fireZone.w / 2 + 0.6, limY = fireZone.h / 2 + 0.6;
+    fireItems[draggingFireIdx].dx = Math.max(-limX, Math.min(limX, fx));
+    fireItems[draggingFireIdx].dy = Math.max(-limY, Math.min(limY, fy));
     draw();
     return;
   }
@@ -1564,6 +1717,7 @@ canvas.addEventListener("pointermove", (e) => {
 
 canvas.addEventListener("pointerup", () => {
   dragging = false;
+  draggingFireIdx = -1;
   cam3d.orbitDragging = false;
   canvas.classList.remove("dragging");
 });
@@ -1702,10 +1856,99 @@ document.getElementById("btnModeFirepit").onclick = () => setMode("firepit");
 document.getElementById("btnReset").onclick = () => {
   tents = JSON.parse(JSON.stringify(INITIAL_TENTS));
   fireZone = JSON.parse(JSON.stringify(INITIAL_FIREZONE));
+  generateFireLayout(fireZone.shape, fireZone.szmCount, fireZone.rodanCount);
   selectedId = null;
+  syncFireCtrlUI();
   renderTentList();
   draw();
 };
+
+function syncFireCtrlUI() {
+  document.getElementById("btnShapeSquare").style.background = fireZone.shape === "square" ? "var(--accent)" : "";
+  document.getElementById("btnShapeSquare").style.color = fireZone.shape === "square" ? "#111" : "";
+  document.getElementById("btnShapeCompact").style.background = fireZone.shape === "compact" ? "var(--accent)" : "";
+  document.getElementById("btnShapeCompact").style.color = fireZone.shape === "compact" ? "#111" : "";
+  document.getElementById("btnShapeLong").style.background = fireZone.shape === "long" ? "var(--accent)" : "";
+  document.getElementById("btnShapeLong").style.color = fireZone.shape === "long" ? "#111" : "";
+  document.getElementById("valFireRot").textContent = `${Math.round(fireZone.rot)}°`;
+  document.getElementById("valSzmCnt").textContent = String(fireZone.szmCount);
+  document.getElementById("val3zoCnt").textContent = String(fireZone.rodanCount);
+  const sp = document.getElementById("singleFirePanel");
+  if (selectedFireIdx >= 0 && fireItems[selectedFireIdx]) {
+    const fp = fireItems[selectedFireIdx];
+    sp.style.display = "block";
+    document.getElementById("selFireLabel").textContent = fp.kind === "3zo" ? `3zo 大圓 #${selectedFireIdx + 1}` : `山賊山 #${selectedFireIdx + 1}（${fp.lvl}腳）`;
+    document.getElementById("selFireLvlBtns").style.display = fp.kind === "szm" ? "flex" : "none";
+  } else {
+    sp.style.display = "none";
+  }
+}
+
+document.getElementById("btnShapeSquare").onclick = () => { fireZone.shape = "square"; generateFireLayout("square", fireZone.szmCount, fireZone.rodanCount); syncFireCtrlUI(); draw(); };
+document.getElementById("btnShapeCompact").onclick = () => { fireZone.shape = "compact"; generateFireLayout("compact", fireZone.szmCount, fireZone.rodanCount); syncFireCtrlUI(); draw(); };
+document.getElementById("btnShapeLong").onclick = () => { fireZone.shape = "long"; generateFireLayout("long", fireZone.szmCount, fireZone.rodanCount); syncFireCtrlUI(); draw(); };
+document.getElementById("btnFireRotL").onclick = () => { fireZone.rot = ((fireZone.rot - 15 + 180) % 360 + 360) % 360 - 180; syncFireCtrlUI(); draw(); };
+document.getElementById("btnFireRotR").onclick = () => { fireZone.rot = ((fireZone.rot + 15 + 180) % 360 + 360) % 360 - 180; syncFireCtrlUI(); draw(); };
+document.getElementById("btnFireRot90").onclick = () => { fireZone.rot = ((fireZone.rot + 90 + 180) % 360 + 360) % 360 - 180; syncFireCtrlUI(); draw(); };
+document.getElementById("btnSzmMinus").onclick = () => { fireZone.szmCount = Math.max(0, fireZone.szmCount - 1); generateFireLayout(fireZone.shape, fireZone.szmCount, fireZone.rodanCount); syncFireCtrlUI(); draw(); };
+document.getElementById("btnSzmPlus").onclick = () => { fireZone.szmCount = Math.min(15, fireZone.szmCount + 1); generateFireLayout(fireZone.shape, fireZone.szmCount, fireZone.rodanCount); syncFireCtrlUI(); draw(); };
+document.getElementById("btn3zoMinus").onclick = () => { fireZone.rodanCount = Math.max(0, fireZone.rodanCount - 1); generateFireLayout(fireZone.shape, fireZone.szmCount, fireZone.rodanCount); syncFireCtrlUI(); draw(); };
+document.getElementById("btn3zoPlus").onclick = () => { fireZone.rodanCount = Math.min(8, fireZone.rodanCount + 1); generateFireLayout(fireZone.shape, fireZone.szmCount, fireZone.rodanCount); syncFireCtrlUI(); draw(); };
+document.getElementById("btnLvlLow").onclick = () => { if (selectedFireIdx >= 0 && fireItems[selectedFireIdx].kind === "szm") { fireItems[selectedFireIdx].lvl = "低"; fireItems[selectedFireIdx].h = 0.26; syncFireCtrlUI(); draw(); } };
+document.getElementById("btnLvlMid").onclick = () => { if (selectedFireIdx >= 0 && fireItems[selectedFireIdx].kind === "szm") { fireItems[selectedFireIdx].lvl = "中"; fireItems[selectedFireIdx].h = 0.38; syncFireCtrlUI(); draw(); } };
+document.getElementById("btnLvlHigh").onclick = () => { if (selectedFireIdx >= 0 && fireItems[selectedFireIdx].kind === "szm") { fireItems[selectedFireIdx].lvl = "高"; fireItems[selectedFireIdx].h = 0.54; syncFireCtrlUI(); draw(); } };
+
+// 透過 URL Hash 分享／還原排位（楊文排好後按一下就能把網址貼回 LINE！）
+document.getElementById("btnShareLink").onclick = () => {
+  const payload = {
+    t: tents.map(x => [x.id, Math.round(x.x), Math.round(x.y), Math.round(x.rot)]),
+    fz: [fireZone.shape, fireZone.szmCount, fireZone.rodanCount, Math.round(fireZone.x), Math.round(fireZone.y), Math.round(fireZone.rot)],
+    fi: fireItems.map(f => [f.kind === "3zo" ? 1 : 0, Math.round(f.dx * 100), Math.round(f.dy * 100), f.lvl]),
+  };
+  const enc = encodeURIComponent(JSON.stringify(payload));
+  const url = `${location.origin}${location.pathname}#layout=${enc}`;
+  history.replaceState(null, "", `#layout=${enc}`);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(() => alert("已複製排位分享連結！直接貼到 LINE 對方點開就是你排好的位置與 3D 預覽。")).catch(() => prompt("請複製下方排位分享連結：", url));
+  } else {
+    prompt("請複製下方排位分享連結：", url);
+  }
+};
+
+function tryLoadFromHash() {
+  if (!location.hash || !location.hash.startsWith("#layout=")) return;
+  try {
+    const data = JSON.parse(decodeURIComponent(location.hash.slice(8)));
+    if (Array.isArray(data.t)) {
+      for (const [id, x, y, rot] of data.t) {
+        const target = tents.find(t => t.id === id);
+        if (target) { target.x = x; target.y = y; target.rot = rot || 0; }
+      }
+    }
+    if (Array.isArray(data.fz)) {
+      const [shape, szmC, rC, fx, fy, frot] = data.fz;
+      fireZone.shape = shape || "square";
+      fireZone.szmCount = szmC ?? 11;
+      fireZone.rodanCount = rC ?? 6;
+      fireZone.x = fx ?? fireZone.x;
+      fireZone.y = fy ?? fireZone.y;
+      fireZone.rot = frot ?? fireZone.rot;
+      generateFireLayout(fireZone.shape, fireZone.szmCount, fireZone.rodanCount);
+    }
+    if (Array.isArray(data.fi) && data.fi.length > 0) {
+      fireItems = data.fi.map(([is3, dx100, dy100, lvl]) => ({
+        dx: dx100 / 100,
+        dy: dy100 / 100,
+        kind: is3 ? "3zo" : "szm",
+        lvl: lvl || (is3 ? "3zo" : "中"),
+        d: is3 ? 0.55 : 0.45,
+        h: is3 ? 0.32 : (lvl === "高" ? 0.54 : (lvl === "低" ? 0.26 : 0.38)),
+      }));
+    }
+  } catch (e) { console.warn("Hash decode failed", e); }
+}
+tryLoadFromHash();
+syncFireCtrlUI();
 
 document.getElementById("btnExportPng").onclick = () => {
   const link = document.createElement("a");
