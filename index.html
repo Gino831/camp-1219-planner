@@ -314,6 +314,7 @@
         <label class="toggle"><input type="checkbox" id="chkGrid" /> 空拍顯示 5m 輔助格線</label>
         <label class="toggle"><input type="checkbox" id="chkWarn" checked /> 即時偵測重疊 / 過近警告</label>
         <label class="toggle"><input type="checkbox" id="chkPlanSprites" /> 2D 平面圖疊加實拍帳篷圖樣</label>
+        <label class="toggle"><input type="checkbox" id="chkFirepit" checked /> 🔥 顯示下層長型焚火區（可拖曳／旋轉）</label>
       </div>
 
       <div class="card">
@@ -344,6 +345,36 @@ canvas.width = BG_W;
 canvas.height = BG_H;
 
 let tents = JSON.parse(JSON.stringify(INITIAL_TENTS));
+// 下層（右區）中央長型焚火區（7.4m × 2.7m，含中央 1.4m 走道，6 座 3zo 大圓 + 11 座山賊山大）
+const INITIAL_FIREZONE = { id: "firezone", name: "🔥 長型焚火區", sizeLabel: "7.4×2.7m (17爐)", w: 7.4, h: 2.7, x: 965, y: 472, rot: -8 };
+let fireZone = JSON.parse(JSON.stringify(INITIAL_FIREZONE));
+const FIREPIT_ITEMS = [
+  // 西翼 (x: -3.5 ~ -1.0)：3zo×3 + 山賊山×5 (2高 2中 1低)
+  { dx: -3.20, dy: -0.78, kind: "szm", lvl: "高", d: 0.45, h: 0.42 },
+  { dx: -2.35, dy: -0.82, kind: "3zo", lvl: "3zo", d: 0.55, h: 0.30 },
+  { dx: -1.42, dy: -0.72, kind: "szm", lvl: "中", d: 0.45, h: 0.33 },
+  { dx: -2.95, dy:  0.02, kind: "3zo", lvl: "3zo", d: 0.55, h: 0.30 },
+  { dx: -2.05, dy:  0.08, kind: "szm", lvl: "低", d: 0.45, h: 0.26 },
+  { dx: -1.18, dy:  0.08, kind: "szm", lvl: "高", d: 0.45, h: 0.42 },
+  { dx: -3.15, dy:  0.82, kind: "szm", lvl: "中", d: 0.45, h: 0.33 },
+  { dx: -1.95, dy:  0.84, kind: "3zo", lvl: "3zo", d: 0.55, h: 0.30 },
+  // 東翼 (x: +1.0 ~ +3.5)：3zo×3 + 山賊山×6 (2高 2中 2低)
+  { dx:  1.25, dy: -0.80, kind: "szm", lvl: "中", d: 0.45, h: 0.33 },
+  { dx:  2.18, dy: -0.78, kind: "3zo", lvl: "3zo", d: 0.55, h: 0.30 },
+  { dx:  3.18, dy: -0.75, kind: "szm", lvl: "高", d: 0.45, h: 0.42 },
+  { dx:  1.28, dy:  0.04, kind: "3zo", lvl: "3zo", d: 0.55, h: 0.30 },
+  { dx:  2.15, dy:  0.02, kind: "szm", lvl: "高", d: 0.45, h: 0.42 },
+  { dx:  3.05, dy:  0.06, kind: "szm", lvl: "低", d: 0.45, h: 0.26 },
+  { dx:  1.38, dy:  0.84, kind: "szm", lvl: "低", d: 0.45, h: 0.26 },
+  { dx:  2.35, dy:  0.82, kind: "3zo", lvl: "3zo", d: 0.55, h: 0.30 },
+  { dx:  3.25, dy:  0.80, kind: "szm", lvl: "中", d: 0.45, h: 0.33 },
+];
+const FIRE_COLORS = {
+  "3zo": "#ffc42e",
+  "高": "#eb4e3e",
+  "中": "#4494eb",
+  "低": "#4cbca5",
+};
 let viewMode = "aerial"; // "aerial" | "plan" | "3d"
 let selectedId = null;
 let dragging = false;
@@ -863,6 +894,21 @@ function draw3DView(forExport) {
     if (!pBase) continue;
     renderList.push({ kind: "lamp", depth: pBase.depth, lp });
   }
+  // 加入下層中央長型焚火區 17 座焚火台（真實 3D 高度：低26 / 3zo30 / 中33 / 高42cm + 火焰）
+  const showFirepit3D = document.getElementById("chkFirepit").checked;
+  if (showFirepit3D) {
+    const fCenter = aerialToMeter(fireZone.x, fireZone.y);
+    const rad = (fireZone.rot * Math.PI) / 180;
+    const cosR = Math.cos(rad), sinR = Math.sin(rad);
+    for (const fp of FIREPIT_ITEMS) {
+      const wx = fCenter.mx + fp.dx * cosR - fp.dy * sinR;
+      const wy = fCenter.my + fp.dx * sinR + fp.dy * cosR;
+      const pBase = proj(wx, wy, 0);
+      const pTop = proj(wx, wy, fp.h);
+      if (!pBase || !pTop) continue;
+      renderList.push({ kind: "firepit", depth: pBase.depth, fp, pBase, pTop });
+    }
+  }
   renderList.sort((a, b) => b.depth - a.depth);
 
   for (const item of renderList) {
@@ -872,6 +918,49 @@ function draw3DView(forExport) {
     }
     if (item.kind === "lamp") {
       drawLamp3D(proj, item.lp);
+      continue;
+    }
+    if (item.kind === "firepit") {
+      const { fp, pBase, pTop } = item;
+      const dw = Math.max(5, fp.d * pBase.scale);
+      const th = Math.max(4, pBase.py - pTop.py);
+      const bodyH = fp.kind === "3zo" ? th * 0.85 : th * 0.45;
+      ctx.save();
+      // 腳架（山賊山高中低腳）
+      if (fp.kind === "szm") {
+        ctx.strokeStyle = "#2d3136";
+        ctx.lineWidth = Math.max(1, dw * 0.08);
+        ctx.beginPath();
+        ctx.moveTo(pBase.px - dw * 0.32, pTop.py + bodyH); ctx.lineTo(pBase.px - dw * 0.38, pBase.py);
+        ctx.moveTo(pBase.px + dw * 0.32, pTop.py + bodyH); ctx.lineTo(pBase.px + dw * 0.38, pBase.py);
+        ctx.stroke();
+      }
+      // 爐體（黑鐵 / 3zo）
+      ctx.fillStyle = fp.kind === "3zo" ? "#3b3a38" : "#22252a";
+      ctx.strokeStyle = FIRE_COLORS[fp.lvl];
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(pBase.px - dw / 2, pTop.py, dw, bodyH);
+      ctx.strokeRect(pBase.px - dw / 2, pTop.py, dw, bodyH);
+      // 溫暖火焰＋光暈
+      const flameH = Math.max(5, dw * 0.85);
+      const glow = ctx.createRadialGradient(pBase.px, pTop.py - flameH * 0.3, 1, pBase.px, pTop.py - flameH * 0.3, dw * 1.1);
+      glow.addColorStop(0, "rgba(255, 180, 50, 0.75)");
+      glow.addColorStop(1, "rgba(255, 100, 10, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(pBase.px, pTop.py - flameH * 0.3, dw * 1.1, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ff7b1c";
+      ctx.beginPath();
+      ctx.moveTo(pBase.px - dw * 0.32, pTop.py);
+      ctx.lineTo(pBase.px, pTop.py - flameH);
+      ctx.lineTo(pBase.px + dw * 0.32, pTop.py);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#ffe066";
+      ctx.beginPath();
+      ctx.moveTo(pBase.px - dw * 0.16, pTop.py);
+      ctx.lineTo(pBase.px, pTop.py - flameH * 0.65);
+      ctx.lineTo(pBase.px + dw * 0.16, pTop.py);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
       continue;
     }
     const { t, pBase, pTop } = item;
@@ -990,6 +1079,72 @@ function drawPlanBackground() {
   ctx.restore();
 }
 
+function drawFireZone2D(forExport) {
+  if (!document.getElementById("chkFirepit").checked) return;
+  const { cx, cy, ppm } = getTentCanvasRect(fireZone);
+  const yScale = viewMode === "plan" ? 1.0 : 0.90;
+  const isSel = !forExport && selectedId === fireZone.id;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate((fireZone.rot * Math.PI) / 180);
+
+  const fw = fireZone.w * ppm;
+  const fh = fireZone.h * ppm * yScale;
+  const wingW = 3.0 * ppm;
+  const aisleW = 1.4 * ppm;
+
+  // 西翼與東翼火陣底框
+  ctx.fillStyle = viewMode === "plan" ? "rgba(255, 236, 215, 0.78)" : "rgba(45, 22, 10, 0.42)";
+  ctx.strokeStyle = isSel ? "#f5b301" : "rgba(235, 130, 55, 0.85)";
+  ctx.lineWidth = isSel ? 2.5 : 1.5;
+  drawRoundedRect(ctx, -fw / 2, -fh / 2, wingW, fh, 6); ctx.fill(); ctx.stroke();
+  drawRoundedRect(ctx, aisleW / 2, -fh / 2, wingW, fh, 6); ctx.fill(); ctx.stroke();
+
+  // 中央 1.4m 走道標示
+  ctx.fillStyle = viewMode === "plan" ? "rgba(220, 235, 250, 0.72)" : "rgba(255, 255, 255, 0.16)";
+  ctx.fillRect(-aisleW / 2, -fh / 2, aisleW, fh);
+  ctx.strokeStyle = viewMode === "plan" ? "#4c78a8" : "rgba(255,255,255,0.55)";
+  ctx.setLineDash([4, 3]); ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(-aisleW / 2, -fh / 2); ctx.lineTo(-aisleW / 2, fh / 2);
+  ctx.moveTo(aisleW / 2, -fh / 2); ctx.lineTo(aisleW / 2, fh / 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 繪製 17 座焚火台（真實 1:1 直徑）
+  for (const fp of FIREPIT_ITEMS) {
+    const px = fp.dx * ppm;
+    const py = fp.dy * ppm * yScale;
+    const r = Math.max(3.5, (fp.d / 2) * ppm);
+    ctx.beginPath();
+    ctx.ellipse(px, py, r, r * yScale, 0, 0, Math.PI * 2);
+    ctx.fillStyle = FIRE_COLORS[fp.lvl];
+    ctx.fill();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+  }
+
+  // 走道與區域小標
+  if (document.getElementById("chkLabels").checked) {
+    ctx.font = "bold 10.5px 'Microsoft JhengHei', sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = viewMode === "plan" ? "#1e3a5f" : "#ffffff";
+    ctx.fillText("走道", 0, -6);
+    ctx.fillText("1.4m", 0, 7);
+
+    const ly = fh / 2 + 13;
+    const lbl = "🔥 長型焚火區 (3zo×6 + 山賊山×11)";
+    const bw = ctx.measureText(lbl).width + 12;
+    ctx.fillStyle = isSel ? "rgba(65, 45, 10, 0.92)" : "rgba(25, 18, 12, 0.80)";
+    drawRoundedRect(ctx, -bw / 2, ly - 10, bw, 20, 4); ctx.fill();
+    ctx.fillStyle = "#ffd666";
+    ctx.fillText(lbl, 0, ly);
+  }
+  ctx.restore();
+}
+
 function draw(forExport = false) {
   ctx.clearRect(0, 0, BG_W, BG_H);
   const { issues, nearMap } = checkCollisions();
@@ -1022,6 +1177,8 @@ function draw(forExport = false) {
   }
 
   const sorted = [...tents].sort((a, b) => a.y - b.y);
+  // 先在草地上繪製長型焚火區（位於帳篷下方圖層）
+  drawFireZone2D(forExport);
   for (const t of sorted) {
     const { cx, cy, pw, ph, ppm } = getTentCanvasRect(t);
     const sp = topSprites[t.sprite];
@@ -1139,6 +1296,11 @@ function draw(forExport = false) {
   updateSidePanel(issues, nearMap);
 }
 
+function getSelectedItem() {
+  if (selectedId === fireZone.id) return fireZone;
+  return tents.find(t => t.id === selectedId) || null;
+}
+
 function updateSidePanel(issues, nearMap) {
   const box = document.getElementById("collisionBox");
   if (issues.length === 0) {
@@ -1154,22 +1316,27 @@ function updateSidePanel(issues, nearMap) {
     ).join("<br>");
   }
 
-  const sel = tents.find(t => t.id === selectedId);
+  const sel = getSelectedItem();
   document.getElementById("selEmpty").style.display = sel ? "none" : "block";
   document.getElementById("selPanel").style.display = sel ? "block" : "none";
   if (sel) {
     document.getElementById("selName").textContent = sel.name;
-    document.getElementById("selDim").textContent = `${sel.sizeLabel} / 高${sel.heightM}m`;
+    document.getElementById("selDim").textContent = sel.heightM ? `${sel.sizeLabel} / 高${sel.heightM}m` : sel.sizeLabel;
     document.getElementById("selRotVal").textContent = `${Math.round(sel.rot)}°`;
     document.getElementById("rotSlider").value = sel.rot;
     const n = nearMap[sel.id];
-    document.getElementById("selNearest").textContent = n ? `${n.gapM.toFixed(1)} m (${n.name})` : "-";
+    document.getElementById("selNearest").textContent = n ? `${n.gapM.toFixed(1)} m (${n.name})` : "可拖曳/旋轉調整位置";
   }
 }
 
 function renderTentList() {
   const wrap = document.getElementById("tentList");
   wrap.innerHTML = "";
+  const fBtn = document.createElement("button");
+  fBtn.className = "tent-chip" + (selectedId === fireZone.id ? " active" : "");
+  fBtn.textContent = "🔥 長型焚火區";
+  fBtn.onclick = () => { selectedId = fireZone.id; renderTentList(); draw(); };
+  wrap.appendChild(fBtn);
   for (const t of tents) {
     const btn = document.createElement("button");
     btn.className = "tent-chip" + (t.id === selectedId ? " active" : "");
@@ -1190,6 +1357,15 @@ function hitTest(px, py) {
     const { cx, cy, pw, ph } = getTentCanvasRect(t);
     const nx = (px - cx) / (pw / 2), ny = (py - cy) / (ph / 2);
     if (nx * nx + ny * ny <= 1.08) return t;
+  }
+  // 檢查是否點到長型焚火區
+  if (document.getElementById("chkFirepit").checked) {
+    const { cx, cy, pw, ph } = getTentCanvasRect(fireZone);
+    const rad = -(fireZone.rot * Math.PI) / 180;
+    const dx = px - cx, dy = py - cy;
+    const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+    const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+    if (Math.abs(lx) <= pw / 2 + 8 && Math.abs(ly) <= ph / 2 + 8) return fireZone;
   }
   return null;
 }
@@ -1235,7 +1411,7 @@ canvas.addEventListener("pointermove", (e) => {
   }
   if (!dragging || !selectedId) return;
   const pos = getCanvasPos(e);
-  const t = tents.find(x => x.id === selectedId);
+  const t = getSelectedItem();
   if (!t) return;
   const targetCx = Math.max(30, Math.min(BG_W - 30, pos.x - dragOffset.x));
   const targetCy = Math.max(55, Math.min(BG_H - 30, pos.y - dragOffset.y));
@@ -1263,7 +1439,7 @@ canvas.addEventListener("wheel", (e) => {
   }
   if (!selectedId) return;
   e.preventDefault();
-  const t = tents.find(x => x.id === selectedId);
+  const t = getSelectedItem();
   if (!t) return;
   t.rot = ((t.rot + (e.deltaY > 0 ? 5 : -5) + 180) % 360 + 360) % 360 - 180;
   draw();
@@ -1271,7 +1447,7 @@ canvas.addEventListener("wheel", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (!selectedId || viewMode === "3d") return;
-  const t = tents.find(x => x.id === selectedId);
+  const t = getSelectedItem();
   if (!t) return;
   const step = e.shiftKey ? 10 : 3;
   if (e.key === "ArrowLeft") { t.x -= step; draw(); }
@@ -1323,12 +1499,12 @@ document.getElementById("btnPresetIso").onclick = () => {
   sync3DSliders(); draw();
 };
 
-document.getElementById("rotSlider").oninput = (e) => { const t = tents.find(x => x.id === selectedId); if (t) { t.rot = Number(e.target.value); draw(); } };
-document.getElementById("btnRotLeft").onclick = () => { const t = tents.find(x => x.id === selectedId); if (t) { t.rot = Math.max(-180, t.rot - 15); draw(); } };
-document.getElementById("btnRotRight").onclick = () => { const t = tents.find(x => x.id === selectedId); if (t) { t.rot = Math.min(180, t.rot + 15); draw(); } };
-document.getElementById("btnRotReset").onclick = () => { const t = tents.find(x => x.id === selectedId); if (t) { t.rot = 0; draw(); } };
+document.getElementById("rotSlider").oninput = (e) => { const t = getSelectedItem(); if (t) { t.rot = Number(e.target.value); draw(); } };
+document.getElementById("btnRotLeft").onclick = () => { const t = getSelectedItem(); if (t) { t.rot = Math.max(-180, t.rot - 15); draw(); } };
+document.getElementById("btnRotRight").onclick = () => { const t = getSelectedItem(); if (t) { t.rot = Math.min(180, t.rot + 15); draw(); } };
+document.getElementById("btnRotReset").onclick = () => { const t = getSelectedItem(); if (t) { t.rot = 0; draw(); } };
 
-for (const id of ["chkLabels", "chkGuyline", "chkScale", "chkGrid", "chkWarn", "chkPlanSprites"]) {
+for (const id of ["chkLabels", "chkGuyline", "chkScale", "chkGrid", "chkWarn", "chkPlanSprites", "chkFirepit"]) {
   document.getElementById(id).addEventListener("change", () => draw());
 }
 
@@ -1346,6 +1522,7 @@ document.getElementById("btnMode3D").onclick = () => setMode("3d");
 
 document.getElementById("btnReset").onclick = () => {
   tents = JSON.parse(JSON.stringify(INITIAL_TENTS));
+  fireZone = JSON.parse(JSON.stringify(INITIAL_FIREZONE));
   selectedId = null;
   renderTentList();
   draw();
