@@ -632,31 +632,64 @@ function draw3DView(forExport) {
     ctx.restore();
   }
 
-  // 從空拍原圖取樣真實草地紋理建立無縫草皮 Pattern
+  // 從空拍原圖取樣高細緻真實草皮紋理，並合成微粒草葉細節建立草皮 Pattern
   if (!window._grassPat && bgImg.complete) {
     const tc = document.createElement("canvas");
-    tc.width = 160; tc.height = 160;
+    tc.width = 256; tc.height = 128;
     const tctx = tc.getContext("2d");
-    tctx.drawImage(bgImg, 820, 420, 160, 160, 0, 0, 160, 160);
+    // 水平拉寬、垂直壓扁以符合平視草地透視比例
+    tctx.drawImage(bgImg, 780, 390, 256, 200, 0, 0, 256, 128);
+    // 疊加細微自然草葉光影紋理
+    let gseed = 4219;
+    const grand = () => { gseed = (gseed * 16807) % 2147483647; return (gseed - 1) / 2147483646; };
+    for (let i = 0; i < 650; i++) {
+      const gx = grand() * 256, gy = grand() * 128;
+      const bright = grand() > 0.45;
+      tctx.fillStyle = bright ? "rgba(185, 215, 110, 0.22)" : "rgba(42, 68, 25, 0.22)";
+      tctx.fillRect(gx, gy, 1.5 + grand() * 2.5, 1 + grand() * 1.5);
+    }
     window._grassPat = ctx.createPattern(tc, "repeat");
   }
+  if (!window._gravelPat) {
+    const gc = document.createElement("canvas");
+    gc.width = 128; gc.height = 128;
+    const gctx = gc.getContext("2d");
+    gctx.fillStyle = "#8a8d89";
+    gctx.fillRect(0, 0, 128, 128);
+    let s = 9187;
+    const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+    for (let i = 0; i < 900; i++) {
+      const v = Math.floor(95 + rnd() * 85);
+      gctx.fillStyle = `rgb(${v},${v + 1},${v - 2})`;
+      gctx.fillRect(rnd() * 128, rnd() * 128, 1.5 + rnd() * 2, 1 + rnd() * 1.5);
+    }
+    window._gravelPat = ctx.createPattern(gc, "repeat");
+  }
 
-  // 遠方地面自然漸層＋真實草皮質感融合
-  const gndTop = Math.max(0, horizonY - 12);
+  // 遠方地面自然草坡底層（從遠方淡霧山綠過渡到近景濃郁草皮）
+  const gndTop = Math.max(0, horizonY - 14);
   const gndGrad = ctx.createLinearGradient(0, gndTop, 0, BG_H);
-  gndGrad.addColorStop(0, "rgba(105, 128, 92, 0.96)");
-  gndGrad.addColorStop(0.18, "rgba(92, 118, 68, 0.98)");
-  gndGrad.addColorStop(1, "rgba(62, 84, 45, 1.0)");
+  gndGrad.addColorStop(0, "#647a4e");
+  gndGrad.addColorStop(0.16, "#5d7d3f");
+  gndGrad.addColorStop(0.55, "#4e6e33");
+  gndGrad.addColorStop(1, "#3b5624");
   ctx.fillStyle = gndGrad;
   ctx.fillRect(0, gndTop, BG_W, BG_H - gndTop);
+  if (window._grassPat) {
+    ctx.save();
+    ctx.globalAlpha = 0.42;
+    ctx.fillStyle = window._grassPat;
+    ctx.fillRect(0, gndTop, BG_W, BG_H - gndTop);
+    ctx.restore();
+  }
 
   // 地平線處加上一層極柔和的晨霧漸層，使青山照片與 3D 地面自然銜接
-  const mistGrad = ctx.createLinearGradient(0, gndTop - 25, 0, gndTop + 45);
-  mistGrad.addColorStop(0, "rgba(210, 224, 222, 0.0)");
-  mistGrad.addColorStop(0.45, "rgba(200, 216, 212, 0.42)");
-  mistGrad.addColorStop(1, "rgba(200, 216, 212, 0.0)");
+  const mistGrad = ctx.createLinearGradient(0, gndTop - 28, 0, gndTop + 55);
+  mistGrad.addColorStop(0, "rgba(215, 226, 222, 0.0)");
+  mistGrad.addColorStop(0.42, "rgba(205, 218, 212, 0.48)");
+  mistGrad.addColorStop(1, "rgba(205, 218, 212, 0.0)");
   ctx.fillStyle = mistGrad;
-  ctx.fillRect(0, gndTop - 25, BG_W, 70);
+  ctx.fillRect(0, gndTop - 28, BG_W, 83);
 
   const drawPoly3D = (pts3d, fill, stroke = null, lw = 1.5) => {
     const p2 = pts3d.map(([x, y, z]) => proj(x, y, z)).filter(Boolean);
@@ -681,7 +714,27 @@ function draw3DView(forExport) {
   const leftGrassPts = [[110, 235], [652, 330], [615, 725], [40, 710], [45, 420]];
   const roadPts = [[30, 715], [635, 735], [1165, 680], [1335, 505], [1355, 240], [1425, 250], [1410, 560], [1235, 815], [630, 865], [25, 855]];
 
-  drawPoly3D(toWorldPts(roadPts, 0), "#7b7f7d", "#5e6361", 1.5);
+  drawPoly3D(toWorldPts(roadPts, 0), window._gravelPat || "#7b7f7d", "rgba(75, 80, 74, 0.6)", 1.5);
+
+  // 輔助：在 3D 草地上繪製自然透視日照光斑與細微草叢細節
+  const drawGrassDetails = (xMin, xMax, yMin, yMax, z, seedInit) => {
+    let s = seedInit;
+    const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+    ctx.save();
+    for (let i = 0; i < 42; i++) {
+      const gx = xMin + rnd() * (xMax - xMin);
+      const gy = yMin + rnd() * (yMax - yMin);
+      const p = proj(gx, gy, z + 0.02);
+      if (!p) continue;
+      const rad = (0.4 + rnd() * 1.1) * p.scale;
+      const isSun = rnd() > 0.48;
+      ctx.beginPath();
+      ctx.ellipse(p.px, p.py, rad, Math.max(1.2, rad * 0.28), 0, 0, Math.PI * 2);
+      ctx.fillStyle = isSun ? "rgba(195, 222, 115, 0.14)" : "rgba(38, 62, 22, 0.14)";
+      ctx.fill();
+    }
+    ctx.restore();
+  };
 
   const camLooksLeft = Math.cos((cam3d.yawDeg * Math.PI) / 180) < 0;
   const drawLeftTerrace = () => {
@@ -691,41 +744,53 @@ function draw3DView(forExport) {
       const wallQuad = [
         [pTopA.mx, pTopA.my, cam3d.leftElev],
         [pTopB.mx, pTopB.my, cam3d.leftElev],
-        [pTopB.mx + 0.35, pTopB.my, 0],
-        [pTopA.mx + 0.35, pTopA.my, 0],
+        [pTopB.mx + 0.45, pTopB.my, 0],
+        [pTopA.mx + 0.45, pTopA.my, 0],
       ];
-      drawPoly3D(wallQuad, "#6a6e66", "#424640", 2);
-      for (let h = 0.4; h < cam3d.leftElev; h += 0.45) {
-        const a = proj(pTopA.mx + 0.1, pTopA.my, h);
-        const b = proj(pTopB.mx + 0.1, pTopB.my, h);
-        if (a && b) {
-          ctx.save(); ctx.strokeStyle = "rgba(30,34,30,0.45)"; ctx.lineWidth = 1.2;
-          ctx.beginPath(); ctx.moveTo(a.px, a.py); ctx.lineTo(b.px, b.py); ctx.stroke(); ctx.restore();
+      // 深暗石縫底層
+      drawPoly3D(wallQuad, "#3c3f39", "#2c2f2a", 1.5);
+      // 逐塊繪製真實 3D 自然砌石塊（3 層高 × 18 段寬，交錯石塊＋受光面色差）
+      const rows = Math.max(2, Math.round(cam3d.leftElev / 0.55));
+      const cols = 20;
+      for (let r = 0; r < rows; r++) {
+        const z0 = (r / rows) * cam3d.leftElev;
+        const z1 = ((r + 1) / rows) * cam3d.leftElev;
+        const offset = (r % 2) * 0.5;
+        for (let c = 0; c < cols; c++) {
+          const t0 = Math.max(0, (c + offset * 0.5) / cols);
+          const t1 = Math.min(1, (c + 0.92 + offset * 0.5) / cols);
+          if (t1 <= t0) continue;
+          const x0 = pTopA.mx + (pTopB.mx - pTopA.mx) * t0 + (1 - z1 / cam3d.leftElev) * 0.35;
+          const y0 = pTopA.my + (pTopB.my - pTopA.my) * t0;
+          const x1 = pTopA.mx + (pTopB.mx - pTopA.mx) * t1 + (1 - z1 / cam3d.leftElev) * 0.35;
+          const y1 = pTopA.my + (pTopB.my - pTopA.my) * t1;
+          const shade = 78 + ((r * 37 + c * 53) % 34);
+          const stoneCol = `rgb(${shade + 4}, ${shade + 5}, ${shade - 2})`;
+          drawPoly3D(
+            [[x0, y0, z1 - 0.04], [x1, y1, z1 - 0.04], [x1 + 0.08, y1, z0 + 0.04], [x0 + 0.08, y0, z0 + 0.04]],
+            stoneCol,
+            "rgba(25, 28, 24, 0.75)",
+            1
+          );
         }
       }
+      // 石牆頂端垂落草緣綠帶
+      const capA = proj(pTopA.mx, pTopA.my, cam3d.leftElev);
+      const capB = proj(pTopB.mx, pTopB.my, cam3d.leftElev);
+      if (capA && capB) {
+        ctx.save(); ctx.strokeStyle = "#597d38"; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(capA.px, capA.py); ctx.lineTo(capB.px, capB.py); ctx.stroke(); ctx.restore();
+      }
     }
-    drawPoly3D(toWorldPts(leftGrassPts, cam3d.leftElev), window._grassPat || "#74a150", "#4d6b34", 2);
-    // 左區微暖日照覆蓋層
-    drawPoly3D(toWorldPts(leftGrassPts, cam3d.leftElev), "rgba(255, 245, 200, 0.08)");
-    ctx.save();
-    ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1;
-    for (let x = 5; x <= 25; x += 5) {
-      const a = proj(x, 6, cam3d.leftElev + 0.02), b = proj(x, 26, cam3d.leftElev + 0.02);
-      if (a && b) { ctx.beginPath(); ctx.moveTo(a.px, a.py); ctx.lineTo(b.px, b.py); ctx.stroke(); }
-    }
-    ctx.restore();
+    drawPoly3D(toWorldPts(leftGrassPts, cam3d.leftElev), window._grassPat || "#74a150", "rgba(65, 92, 42, 0.75)", 1.5);
+    drawPoly3D(toWorldPts(leftGrassPts, cam3d.leftElev), "rgba(255, 244, 185, 0.10)");
+    drawGrassDetails(4, 24, 7, 25, cam3d.leftElev, 1337);
   };
 
   const drawRightTerrace = () => {
-    drawPoly3D(toWorldPts(rightGrassPts, 0), window._grassPat || "#7eab58", "#517336", 2);
-    drawPoly3D(toWorldPts(rightGrassPts, 0), "rgba(255, 250, 220, 0.12)");
-    ctx.save();
-    ctx.strokeStyle = "rgba(255,255,255,0.14)"; ctx.lineWidth = 1;
-    for (let x = 28; x <= 53; x += 5) {
-      const a = proj(x, 5, 0.02), b = proj(x, 26, 0.02);
-      if (a && b) { ctx.beginPath(); ctx.moveTo(a.px, a.py); ctx.lineTo(b.px, b.py); ctx.stroke(); }
-    }
-    ctx.restore();
+    drawPoly3D(toWorldPts(rightGrassPts, 0), window._grassPat || "#7eab58", "rgba(70, 98, 45, 0.75)", 1.5);
+    drawPoly3D(toWorldPts(rightGrassPts, 0), "rgba(255, 248, 200, 0.12)");
+    drawGrassDetails(27, 52, 6, 25, 0, 7331);
   };
 
   if (camLooksLeft) { drawLeftTerrace(); drawRightTerrace(); }
